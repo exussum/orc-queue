@@ -232,7 +232,7 @@ class _Queues(Generic[T]):
 
 
 class Coordinator(_Queues[T]):
-    def __init__(self, *lanes: Lane[T], services: Sequence[Service] = (), context: Any = None) -> None:
+    def __init__(self, *lanes: Lane[T], services: Sequence[Service] = (), context: Any = None, paused: bool = False) -> None:
         if not lanes:
             raise ValueError("a coordinator needs at least one lane")
         self.lanes = lanes
@@ -254,6 +254,8 @@ class Coordinator(_Queues[T]):
         self._failed: Optional[asyncio.Future[ServiceFailed]] = None
         self._resumed = asyncio.Event()
         self._shut = asyncio.Event()
+        if not paused:
+            self._resumed.set()
 
     def start(self) -> None:
         loop = asyncio.get_running_loop()

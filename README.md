@@ -26,7 +26,6 @@ coordinator = Coordinator(ThreadLane(greetings))
 
 async def main() -> None:
     coordinator.start()
-    coordinator.resume()
     task = asyncio.create_task(coordinator.run())
     await asyncio.sleep(3)
     task.cancel()
@@ -141,7 +140,9 @@ Methods, all called with the lock held:
 
 ## Coordinator
 
-### `Coordinator(*lanes, services=(), context=None)`
+### `Coordinator(*lanes, services=(), context=None, paused=False)`
+
+Jobs run from `start()` unless `paused=True`; with `paused=True`, `resume()` lets them run.
 
 Runs jobs from every queue in `lanes` as they come due, and supervises
 `services`. `context` is passed to every job's `fn` as `ctx`. A queue may

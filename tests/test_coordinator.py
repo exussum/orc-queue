@@ -239,7 +239,7 @@ async def test_coordinator_starts_paused_until_resumed(two_queues, drive):
     ran = []
     with a.coordinator_lock:
         a.add(Job(now(), None, lambda: ran.append(1), id="x"))
-    coordinator = Coordinator(AsyncLane(a, b))
+    coordinator = Coordinator(AsyncLane(a, b), paused=True)
     assert not a.paused and not b.paused
     coordinator.start()
     task = asyncio.create_task(coordinator.run())
