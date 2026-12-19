@@ -39,13 +39,15 @@ repos:
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock|pylock\.toml)$
 
+  - repo: https://github.com/pypa/pip-audit
+    rev: v2.10.1
+    hooks:
       - id: pip-audit
-        name: pip-audit
-        entry: pip-audit --locked .
-        language: system
-        pass_filenames: false
+        args: [--locked, .]
         files: ^(pyproject\.toml|uv\.lock)$
 
+  - repo: local
+    hooks:
       - id: mypy
         name: mypy
         entry: uv run --extra lint mypy
