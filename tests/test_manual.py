@@ -27,7 +27,7 @@ def test_runs_due_jobs_in_slot_order_across_queues_each_at_its_slot(two_queues, 
 def test_skips_paused_queues_respawns_crons_and_reports_failures(two_queues, events, freezegun_clock):
     a, b = two_queues
     ran, errors = [], []
-    on(events, Event.ERROR, lambda queue, job, error: errors.append(job.payload))
+    on(events, Event.FAILED, lambda queue, job, error: errors.append(job.payload))
 
     def boom(payload):
         raise ValueError(payload)
@@ -44,3 +44,14 @@ def test_skips_paused_queues_respawns_crons_and_reports_failures(two_queues, eve
     with a.coordinator_lock:
         assert [job.id for job in a.jobs()] == ["hourly"] and a.jobs()[0].run_at == at(15)
         assert [job.payload for job in b.jobs()] == ["held"]
+
+
+def test_manual_running_precedes_each_job(two_queues, events, freezegun_clock):
+    a, b = two_queues
+    seen = []
+    for event in (Event.SUBMITTED, Event.RUNNING, Event.SUCCEEDED):
+        on(events, event, lambda queue, job, event=event: seen.append(event))
+    with a.coordinator_lock:
+        a.add(Job(at(13), None, lambda: seen.append("job")))
+    ManualCoordinator(a, b).run_until(at(14), tick=freezegun_clock.move_to)
+    assert seen == [Event.SUBMITTED, Event.RUNNING, "job", Event.SUCCEEDED]

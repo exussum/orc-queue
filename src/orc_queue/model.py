@@ -21,7 +21,7 @@ class OnFull(StrEnum):
 
 class Event(StrEnum):
     STARTED = "started"
-    SHUTDOWN = "shutdown"
+    STOPPED = "stopped"
     PAUSED = "paused"
     RESUMED = "resumed"
     RESET = "reset"
@@ -31,9 +31,10 @@ class Event(StrEnum):
     CANCELED = "canceled"
     EXPIRED = "expired"
     SKIPPED = "skipped"
+    SUBMITTED = "submitted"
     RUNNING = "running"
-    EXECUTED = "executed"
-    ERROR = "error"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
 
 
 Events = dict[Event, list[Callable[..., None]]]
@@ -49,6 +50,7 @@ class Job(Generic[T]):
     disable: bool = False
     name: Optional[str] = None
     context: Any = field(default=None, compare=False, repr=False)
+    meta: Any = field(default=None, kw_only=True)
 
 
 @dataclass
@@ -62,6 +64,7 @@ class CronJob(Generic[T]):
     context: Any = field(default=None, compare=False, repr=False)
     cron: str = field(kw_only=True)
     id_template: str = field(kw_only=True, default="{uuid}")
+    meta: Any = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         CronSim(self.cron, self.run_at)

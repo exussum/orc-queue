@@ -293,7 +293,7 @@ class Coordinator(_Queues[T]):
                 if popped:
                     lane = self._lane_of[id(queue)]
                     lane.busy = True
-                    emit(queue.events, m.Event.RUNNING, queue=queue, job=popped)
+                    emit(queue.events, m.Event.SUBMITTED, queue=queue, job=popped)
                     lane.submit(queue, popped)
             if popped:
                 return queue, popped
@@ -393,7 +393,7 @@ class Coordinator(_Queues[T]):
             await lane.stop()
         for service in reversed(self.services):
             await service.stop()
-        emit(self._events, m.Event.SHUTDOWN)
+        emit(self._events, m.Event.STOPPED)
         self._shut.set()
 
     def shutdown(self, timeout: float) -> None:
@@ -423,17 +423,19 @@ class ManualCoordinator(_Queues[T]):
                 job = queue.pop()
                 if not job:
                     raise RuntimeError(f"tick did not move the clock to {run_at.isoformat()}")
-                emit(queue.events, m.Event.RUNNING, queue=queue, job=job)
+                emit(queue.events, m.Event.SUBMITTED, queue=queue, job=job)
             job.context = self.context
+            with self.lock:
+                emit(queue.events, m.Event.RUNNING, queue=queue, job=job)
             try:
                 run(job)
             except Exception as exc:
                 _log.exception("job %s on queue %r failed", job.id, queue.name)
                 with self.lock:
-                    emit(queue.events, m.Event.ERROR, queue=queue, job=job, error=exc)
+                    emit(queue.events, m.Event.FAILED, queue=queue, job=job, error=exc)
             else:
                 with self.lock:
-                    emit(queue.events, m.Event.EXECUTED, queue=queue, job=job)
+                    emit(queue.events, m.Event.SUCCEEDED, queue=queue, job=job)
         tick(until)
 
 
@@ -459,9 +461,9 @@ class Lane(abc.ABC, Generic[T]):
     def _done(self, queue: JobQueue[T], job: m.AnyJob[T], exc: Optional[Exception]) -> None:
         if exc:
             _log.error("job %s on queue %r failed", job.id, queue.name, exc_info=exc)
-            self._report(queue, m.Event.ERROR, job=job, error=exc)
+            self._report(queue, m.Event.FAILED, job=job, error=exc)
         else:
-            self._report(queue, m.Event.EXECUTED, job=job)
+            self._report(queue, m.Event.SUCCEEDED, job=job)
         with self._lock:
             self.busy = False
         self._wake.set()
@@ -508,6 +510,7 @@ class ThreadLane(Lane[T]):
 
     def _call(self, queue: JobQueue[T], job: m.AnyJob[T]) -> None:
         job.context = self.context
+        self._report(queue, m.Event.RUNNING, job=job)
         exc: Optional[Exception] = None
         try:
             run(job)
@@ -536,6 +539,7 @@ class AsyncLane(Lane[T]):
 
     async def _execute(self, queue: JobQueue[T], job: m.AnyJob[T]) -> None:
         job.context = self.context
+        self._report(queue, m.Event.RUNNING, job=job)
         exc: Optional[Exception] = None
         try:
             async with asyncio.timeout(self._timeout):
@@ -696,10 +700,19 @@ def next_instance(job: m.AnyJob[T], after: Optional[m.AwareDatetime] = None) -> 
 
 
 def schedule(
-    cron: str, tz: tzinfo, fn: Callable[..., Any], *, id_template: str = "{uuid}", payload: Optional[T] = None, name: Optional[str] = None
+    cron: str,
+    tz: tzinfo,
+    fn: Callable[..., Any],
+    *,
+    id_template: str = "{uuid}",
+    payload: Optional[T] = None,
+    name: Optional[str] = None,
+    meta: Any = None,
 ) -> m.CronJob[T]:
     first = m.aware(next(CronSim(cron, m.utcnow().astimezone(tz))), "run_at")
-    return m.CronJob(first, fn, payload=payload, id=id_template.format(uuid=uuid.uuid4()), name=name, cron=cron, id_template=id_template)
+    return m.CronJob(
+        first, fn, payload=payload, id=id_template.format(uuid=uuid.uuid4()), name=name, cron=cron, id_template=id_template, meta=meta
+    )
 
 
 def _earliest(queues: Iterable[JobQueue[T]]) -> Optional[tuple[m.AwareDatetime, JobQueue[T]]]:

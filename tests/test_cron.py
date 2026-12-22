@@ -104,3 +104,8 @@ def test_queue_pause_catches_up_once_on_resume(queue, freezegun_clock):
     with queue.coordinator_lock:
         popped = queue.pop()
         assert popped.id == job.id and popped.run_at == at(1) and queue.next_job().run_at == at(2)
+
+
+def test_schedule_meta_rides_each_occurrence():
+    job = schedule("0 9 * * *", NY, noop, meta={"who": "x"})
+    assert job.meta == next_instance(job, after=job.run_at).meta == {"who": "x"}

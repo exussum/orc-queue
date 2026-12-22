@@ -82,7 +82,7 @@ async def test_job_exception_is_isolated(two_queues, make_lane, drive, caplog, e
         a.add(Job(base, None, bad, id="bad"))
     with a.coordinator_lock:
         a.add(Job(base, None, lambda payload: done.append(payload), payload="good", id="good"))
-    on(events, Event.ERROR, lambda queue, job, error: errors.append((job.id, str(error))))
+    on(events, Event.FAILED, lambda queue, job, error: errors.append((job.id, str(error))))
     lane = make_lane(a, b)
     with caplog.at_level("ERROR", logger="orc_queue"):
         await drive(Coordinator(lane), until=lambda: done == ["good"])
@@ -186,7 +186,7 @@ async def test_async_lane_timeout_fails_the_job_and_continues(two_queues, drive,
         a.add(Job(base, None, hang, id="hang"))
     with a.coordinator_lock:
         a.add(Job(base, None, lambda payload: done.append(payload), payload="next", id="next"))
-    on(events, Event.ERROR, lambda queue, job, error: errors.append((job.id, type(error).__name__)))
+    on(events, Event.FAILED, lambda queue, job, error: errors.append((job.id, type(error).__name__)))
     lane = AsyncLane(a, b, timeout=0.05)
     await drive(Coordinator(lane), until=lambda: done == ["next"])
     assert errors == [("hang", "TimeoutError")]
@@ -279,3 +279,16 @@ async def test_no_thread_runs_before_start_and_all_do_after(two_queues):
     assert started == ["coordinator", "lane", "lane", "service-svc"]
     await coordinator.stop()
     assert not any(t.name in ("coordinator", "lane", "service-svc") for t in threading.enumerate())
+
+
+async def test_running_fires_on_the_job_thread(two_queues, make_lane, drive, events):
+    a, b = two_queues
+    seen = []
+    for event in (Event.SUBMITTED, Event.RUNNING, Event.SUCCEEDED):
+        on(events, event, lambda queue, job, event=event: seen.append((event, threading.get_ident())))
+    with a.coordinator_lock:
+        a.add(Job(now(), None, lambda: seen.append(("job", threading.get_ident()))))
+    await drive(Coordinator(make_lane(a, b)), until=lambda: len(seen) == 4)
+    assert [name for name, _ in seen] == [Event.SUBMITTED, Event.RUNNING, "job", Event.SUCCEEDED]
+    threads = dict(seen)
+    assert threads[Event.RUNNING] == threads["job"] == threads[Event.SUCCEEDED]

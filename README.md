@@ -45,7 +45,7 @@ calls makes them atomic.
 
 ## Jobs
 
-### `Job(run_at, expires_at, fn, payload=None, id=..., disable=False, name=None)`
+### `Job(run_at, expires_at, fn, payload=None, id=..., disable=False, name=None, *, meta=None)`
 
 A one-off job.
 
@@ -60,6 +60,9 @@ A one-off job.
   queue replaces that job.
 - `disable`: `True` skips this job; see [Pausing](#pausing).
 - `name`: a label for your own use.
+- `meta`: any value about the job for your own use, such as who queued it. It
+  is stored, compared and copied with the job, but `fn` never receives it;
+  read it from the job in an event listener, such as one on `RUNNING`.
 
 `expires_at` is a deadline, timezone-aware, or `None` for a job that never
 expires. A job the queue reaches after its `expires_at` is dropped instead of
@@ -72,13 +75,13 @@ startup, for the whole store.
 
 A `CronJob` has no `expires_at`: a repeating job never expires.
 
-### `schedule(cron, tz, fn, *, id_template="{uuid}", payload=None, name=None) -> CronJob`
+### `schedule(cron, tz, fn, *, id_template="{uuid}", payload=None, name=None, meta=None) -> CronJob`
 
 A repeating job on a cron expression, evaluated in timezone `tz`. Its first run
 is the next matching time. Each time it runs, the next occurrence is queued
 automatically; occurrences missed while the program was down or the queue was
 paused are skipped, not replayed. `id_template` sets each occurrence's id;
-`{uuid}` is replaced with a fresh uuid.
+`{uuid}` is replaced with a fresh uuid. `meta` is copied to every occurrence.
 
 ### `utcnow() -> datetime` and `aware(dt) -> datetime`
 
@@ -185,7 +188,7 @@ has the coordinator's `lookup`, `find`, `cancel_job`, `pause_job` and
   calls `tick` with the job's time, and at the end with `until`; pass a frozen
   clock's `move_to` (freezegun) so each job runs at its own time. Paused queues
   are skipped, repeating jobs come back at their next time, and the same
-  `RUNNING`, `EXECUTED` and `ERROR` events fire.
+  `SUBMITTED`, `RUNNING`, `SUCCEEDED` and `FAILED` events fire.
 
 ### Services
 
@@ -208,20 +211,21 @@ task.
 `Events()` holds listeners. Subscribe with `on(events, Event.ADDED, fn)`; `fn`
 is called with keyword arguments.
 
-| Event                        | Fires when                                    | Arguments               |
-|------------------------------|-----------------------------------------------|-------------------------|
-| `STARTED`                    | the coordinator starts                        | none                    |
-| `SHUTDOWN`                   | the coordinator has stopped                   | none                    |
-| `ADDED`                      | a job is added                                | `queue`, `job`          |
-| `MODIFIED`                   | a job is replaced or updated                  | `queue`, `job`          |
-| `EVICTED`                    | a full queue drops its earliest evictable job | `queue`, `job`          |
-| `CANCELED`                   | a job is removed by its id                    | `queue`, `job`          |
-| `EXPIRED`                    | a job's deadline passed before it ran         | `queue`, `job`          |
-| `SKIPPED`                    | a disabled job's time has gone by             | `queue`, `job`          |
-| `RUNNING`                    | a job is handed to its lane to run            | `queue`, `job`          |
-| `EXECUTED`                   | a job finished                                | `queue`, `job`          |
-| `ERROR`                      | a job raised                                  | `queue`, `job`, `error` |
-| `PAUSED`, `RESUMED`, `RESET` | a queue is paused, resumed or reset           | `queue`                 |
+| Event                        | Fires when                                                      | Arguments               |
+|------------------------------|-----------------------------------------------------------------|-------------------------|
+| `STARTED`                    | the coordinator starts                                          | none                    |
+| `STOPPED`                    | the coordinator has stopped                                     | none                    |
+| `ADDED`                      | a job is added                                                  | `queue`, `job`          |
+| `MODIFIED`                   | a job is replaced or updated                                    | `queue`, `job`          |
+| `EVICTED`                    | a full queue drops its earliest evictable job                   | `queue`, `job`          |
+| `CANCELED`                   | a job is removed by its id                                      | `queue`, `job`          |
+| `EXPIRED`                    | a job's deadline passed before it ran                           | `queue`, `job`          |
+| `SKIPPED`                    | a disabled job's time has gone by                               | `queue`, `job`          |
+| `SUBMITTED`                  | a job is handed to its lane                                     | `queue`, `job`          |
+| `RUNNING`                    | a job is about to run, on the thread or event loop that runs it | `queue`, `job`          |
+| `SUCCEEDED`                  | a job returned                                                  | `queue`, `job`          |
+| `FAILED`                     | a job raised                                                    | `queue`, `job`, `error` |
+| `PAUSED`, `RESUMED`, `RESET` | a queue is paused, resumed or reset                             | `queue`                 |
 
 Listeners run while the lock is held: keep them short, and don't wait on
 another thread that uses a queue.

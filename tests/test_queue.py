@@ -235,3 +235,13 @@ def test_modify_with_nothing_different_emits_no_event_and_does_not_wake(queue):
         queue.changed.clear()
         assert queue.modify("a", payload="p") is True
     assert events == [] and not queue.changed.is_set()
+
+
+def test_modify_meta_saves_and_emits(queue):
+    modified = []
+    on(queue.events, Event.MODIFIED, lambda queue, job: modified.append(job.meta))
+    with queue.coordinator_lock:
+        queue.add(Job(at(9), None, noop, id="a", meta="old"))
+        assert queue.modify("a", meta="new") is True
+        assert queue.get("a").meta == "new"
+    assert modified == ["new"]
