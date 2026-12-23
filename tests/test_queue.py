@@ -176,6 +176,15 @@ def test_dropping_a_disabled_job_emits_skipped(queue, freezegun_clock):
     assert removed == ["gone"]
 
 
+def test_raising_listener_is_ignored(queue):
+    seen = []
+    on(queue.events, Event.ADDED, lambda queue, job: 1 / 0)
+    on(queue.events, Event.ADDED, lambda queue, job: seen.append(job.id))
+    with queue.coordinator_lock:
+        assert queue.add(Job(at(1), None, noop, id="x"))
+    assert seen == ["x"]
+
+
 def test_a_disabled_job_waits_for_its_time_before_it_is_dropped(queue, freezegun_clock):
     freezegun_clock.move_to(at(5))
     with queue.coordinator_lock:

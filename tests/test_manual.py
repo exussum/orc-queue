@@ -1,8 +1,12 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+import pytest
 from conftest import at, now
 
 from orc_queue import Event, Job, ManualCoordinator, on, schedule
+
+NY = ZoneInfo("America/New_York")
 
 
 def test_runs_due_jobs_in_slot_order_across_queues_each_at_its_slot(two_queues, freezegun_clock):
@@ -55,3 +59,28 @@ def test_manual_running_precedes_each_job(two_queues, events, freezegun_clock):
         a.add(Job(at(13), None, lambda: seen.append("job")))
     ManualCoordinator(a, b).run_until(at(14), tick=freezegun_clock.move_to)
     assert seen == [Event.SUBMITTED, Event.RUNNING, "job", Event.SUCCEEDED]
+
+
+@pytest.mark.parametrize(
+    "start, first, second",
+    [
+        # clocks go back: 1:45 EDT (05:45 UTC) is before 1:15 EST (06:15 UTC)
+        (at(4), datetime(2026, 11, 1, 1, 45, tzinfo=NY), datetime(2026, 11, 1, 1, 15, fold=1, tzinfo=NY)),
+        # clocks go forward: 3:10 EDT (07:10 UTC) is before the skipped 2:30 (07:30 UTC)
+        (datetime(2026, 3, 8, 5, tzinfo=timezone.utc), datetime(2026, 3, 8, 3, 10, tzinfo=NY), datetime(2026, 3, 8, 2, 30, tzinfo=NY)),
+    ],
+    ids=["dst_end", "dst_start"],
+)
+def test_runs_in_utc_order_across_dst(two_queues, freezegun_clock, start, first, second):
+    a, b = two_queues
+    seen = []
+
+    def record(payload):
+        seen.append(payload)
+
+    freezegun_clock.move_to(start)
+    with a.coordinator_lock:
+        a.add(Job(first, None, record, "first"))
+        b.add(Job(second, None, record, "second"))
+    ManualCoordinator(a, b).run_until(start + timedelta(hours=4), tick=freezegun_clock.move_to)
+    assert seen == ["first", "second"]

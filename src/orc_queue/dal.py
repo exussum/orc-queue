@@ -26,6 +26,7 @@ class UnloadableJob(RuntimeError):
 class Store(Protocol[T]):
     def get(self, job_id: str) -> Optional[m.AnyJob[T]]: ...
     def put(self, job: m.AnyJob[T]) -> None: ...
+    def replace(self, old_id: str, job: m.AnyJob[T]) -> None: ...
     def delete(self, job_id: str) -> bool: ...
     def first(self) -> Optional[m.AnyJob[T]]: ...
     def droppable(self, now: m.AwareDatetime) -> list[m.AnyJob[T]]: ...
@@ -55,6 +56,10 @@ class MemoryStore(Generic[T]):
         self._jobs[job.id] = job
         self._keys[job.id] = key
         bisect.insort(self._order, key)
+
+    def replace(self, old_id: str, job: m.AnyJob[T]) -> None:
+        self.delete(old_id)
+        self.put(job)
 
     def delete(self, job_id: str) -> bool:
         if job_id not in self._jobs:
@@ -99,20 +104,14 @@ class SqliteStore(Generic[T]):
         return self._load(row) if row else None
 
     def put(self, job: m.AnyJob[T]) -> None:
-        blob = pickle.dumps(job)  # nosemgrep: python.lang.security.deserialization.pickle.avoid-pickle
-        self._db.execute(
-            _PUT,
-            (
-                self._name,
-                job.id,
-                int(job.disable),
-                int(isinstance(job, m.CronJob)),
-                _stamp(job.expires_at) if isinstance(job, m.Job) else None,
-                _sort_key(job).run_at.isoformat(),
-                blob,
-            ),
-        )
+        self._db.execute(_PUT, self._row(job))
         self._db.commit()
+
+    def replace(self, old_id: str, job: m.AnyJob[T]) -> None:
+        row = self._row(job)
+        with self._db:  # commits on exit, rolls back on error
+            self._db.execute(_DELETE, (self._name, old_id))
+            self._db.execute(_PUT, row)
 
     def delete(self, job_id: str) -> bool:
         cur = self._db.execute(_DELETE, (self._name, job_id))
@@ -154,6 +153,18 @@ class SqliteStore(Generic[T]):
         self._db.commit()
         if cur.rowcount:
             _log.info("%s/%s: discarded %d job(s) more than %s late at startup", self._path, self._name, cur.rowcount, discard_after)
+
+    def _row(self, job: m.AnyJob[T]) -> tuple[Any, ...]:
+        blob = pickle.dumps(job)  # nosemgrep: python.lang.security.deserialization.pickle.avoid-pickle
+        return (
+            self._name,
+            job.id,
+            int(job.disable),
+            int(isinstance(job, m.CronJob)),
+            _stamp(job.expires_at) if isinstance(job, m.Job) else None,
+            _sort_key(job).run_at.isoformat(),
+            blob,
+        )
 
     def _load(self, row: Any) -> m.AnyJob[T]:
         job_id, blob = row

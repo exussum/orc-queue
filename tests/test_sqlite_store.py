@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 from conftest import at, noop
 
-from orc_queue import Coordinator, CronJob, Job, JobQueue, SqliteStore, ThreadLane, UnloadableJob
+from orc_queue import Coordinator, CronJob, Job, JobQueue, SqliteStore, ThreadLane, UnloadableJob, dal
 
 
 @pytest.fixture
@@ -145,3 +145,13 @@ async def test_an_unloadable_row_does_not_stop_the_scan(open_queue, db):
     coordinator.start()
     queue, job = await coordinator.next()
     assert queue is q and job.id == "good"
+
+
+def test_replace_rolls_back_on_failure(db, monkeypatch):
+    store = SqliteStore(db)
+    store.put(Job(at(13), None, noop, id="old"))
+    monkeypatch.setattr(dal, "_PUT", "INSERT INTO missing VALUES (?)")
+    with pytest.raises(sqlite3.OperationalError):
+        store.replace("old", Job(at(14), None, noop, id="new"))
+    assert [j.id for j in store.all()] == ["old"]
+    store.close()

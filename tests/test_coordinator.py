@@ -90,6 +90,20 @@ async def test_job_exception_is_isolated(two_queues, make_lane, drive, caplog, e
     assert any("job bad on queue 'a' failed" in r.message for r in caplog.records)
 
 
+async def test_thread_lane_fails_async_job(two_queues, drive, events):
+    a, b = two_queues
+    failed = []
+
+    async def work():
+        pass
+
+    on(events, Event.FAILED, lambda queue, job, error: failed.append(type(error)))
+    with a.coordinator_lock:
+        a.add(Job(now(), None, work, id="async"))
+    await drive(Coordinator(ThreadLane(a, b)), until=lambda: failed)
+    assert failed == [TypeError]
+
+
 async def test_stop_finishes_what_was_already_submitted(two_queues, make_lane):
     a, b = two_queues
     finished = []

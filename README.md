@@ -80,8 +80,9 @@ A `CronJob` has no `expires_at`: a repeating job never expires.
 A repeating job on a cron expression, evaluated in timezone `tz`. Its first run
 is the next matching time. Each time it runs, the next occurrence is queued
 automatically; occurrences missed while the program was down or the queue was
-paused are skipped, not replayed. `id_template` sets each occurrence's id;
-`{uuid}` is replaced with a fresh uuid. `meta` is copied to every occurrence.
+paused run once to catch up, not once each. `id_template` sets each
+occurrence's id; `{uuid}` is replaced with a fresh uuid. `meta` is copied to
+every occurrence.
 
 ### `utcnow() -> datetime` and `aware(dt) -> datetime`
 
@@ -154,7 +155,7 @@ belong to only one lane.
 | Method                                     | Does                                                                                                                                |
 |--------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
 | `start() -> None`                          | Starts the lanes and services. Call from inside the running event loop, before `run()`.                                             |
-| `resume() -> None`                         | Lets jobs run. A coordinator starts paused, so setup can finish first.                                                              |
+| `resume() -> None`                         | Lets jobs run when the coordinator was built with `paused=True`.                                                                    |
 | `await run() -> None`                      | Runs jobs until cancelled. Raises `ServiceFailed` if a service gives up, or a store error.                                          |
 | `await stop() -> None`                     | Stops taking jobs, waits for the running ones to finish, then stops the services; `run()` then returns.                             |
 | `shutdown(timeout) -> None`                | Calls `stop()` from any other thread and waits up to `timeout` seconds. Does nothing if it was never started or is already stopped. |
@@ -228,4 +229,6 @@ is called with keyword arguments.
 | `PAUSED`, `RESUMED`, `RESET` | a queue is paused, resumed or reset                             | `queue`                 |
 
 Listeners run while the lock is held: keep them short, and don't wait on
-another thread that uses a queue.
+another thread that uses a queue. An exception from a listener is ignored and
+the remaining listeners still run. `STARTED` and `STOPPED` are the exceptions
+to the lock: they fire without it, and only to the first queue's `Events`.

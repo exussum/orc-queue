@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 from dataclasses import replace
-from datetime import tzinfo
+from datetime import timezone, tzinfo
 from typing import Any, Awaitable, Callable, Generic, Iterable, Optional, ParamSpec, Sequence, TypeVar
 
 from cronsim import CronSim
@@ -148,10 +148,11 @@ class JobQueue(Generic[T]):
         return self._store.first()
 
     def _iterate(self, job: m.AnyJob[T], now: m.AwareDatetime) -> Optional[m.AnyJob[T]]:
-        self._store.delete(job.id)
         successor = next_instance(job, after=now)
         if successor:
-            self._store.put(successor)
+            self._store.replace(job.id, successor)
+        else:
+            self._store.delete(job.id)
         return successor
 
     def jobs(self) -> list[m.AnyJob[T]]:
@@ -469,11 +470,8 @@ class Lane(abc.ABC, Generic[T]):
         self._wake.set()
 
     def _report(self, queue: JobQueue[T], event: m.Event, **info: Any) -> None:
-        try:
-            with self._lock:
-                emit(queue.events, event, queue=queue, **info)
-        except Exception:
-            _log.exception("%s listener raised for job %s on queue %r", event, info["job"].id, queue.name)
+        with self._lock:
+            emit(queue.events, event, queue=queue, **info)
 
 
 class ThreadLane(Lane[T]):
@@ -513,6 +511,8 @@ class ThreadLane(Lane[T]):
         self._report(queue, m.Event.RUNNING, job=job)
         exc: Optional[Exception] = None
         try:
+            if inspect.iscoroutinefunction(job.fn):
+                raise TypeError(f"job {job.id} is async; run it on an AsyncLane")
             run(job)
         except Exception as e:
             exc = e
@@ -678,7 +678,8 @@ def on(events: m.Events, event: m.Event, fn: Callable[..., None]) -> None:
 
 def emit(events: m.Events, event: m.Event, **info: Any) -> None:
     for fn in events.get(event, ()):
-        fn(**info)
+        with contextlib.suppress(Exception):
+            fn(**info)
 
 
 def run(job: m.AnyJob[Any]) -> Any:
@@ -717,7 +718,7 @@ def schedule(
 
 def _earliest(queues: Iterable[JobQueue[T]]) -> Optional[tuple[m.AwareDatetime, JobQueue[T]]]:
     heads = [(job.run_at, queue) for queue in queues if not queue.paused and (job := queue.next_job())]
-    return min(heads, key=lambda head: head[0]) if heads else None
+    return min(heads, key=lambda head: head[0].astimezone(timezone.utc)) if heads else None
 
 
 async def _join(thread: threading.Thread, timeout: Optional[float] = None) -> None:
