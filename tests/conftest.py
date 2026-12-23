@@ -3,22 +3,23 @@ import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 import freezegun
 import pytest
 from freezegun import freeze_time
 
-from orc_queue import AsyncLane, AsyncService, Events, JobQueue, MemoryStore, SqliteStore, ThreadLane, ThreadService
+from orc_queue import AsyncLane, AsyncService, AwareDatetime, Events, JobQueue, MemoryStore, SqliteStore, ThreadLane, ThreadService, aware
 
 freezegun.configure(extend_ignore_list=["asyncio", "concurrent", "selectors", "pytest_asyncio"])
 
 
-def at(hour: int) -> datetime:
-    return datetime(2026, 11, 1, hour, tzinfo=timezone.utc)
+def at(hour: int) -> AwareDatetime:
+    return aware(datetime(2026, 11, 1, hour, tzinfo=timezone.utc))
 
 
-def now() -> datetime:
-    return datetime.now(timezone.utc)
+def now() -> AwareDatetime:
+    return aware(datetime.now(timezone.utc))
 
 
 def noop():
@@ -51,7 +52,7 @@ def store(request, tmp_path):
     if request.param == "memory":
         yield MemoryStore()
         return
-    s = SqliteStore(str(tmp_path / "q.db"))
+    s: SqliteStore[Any] = SqliteStore(str(tmp_path / "q.db"))
     yield s
     s.close()
 
@@ -93,7 +94,6 @@ def make_lane(request):
     def make(*queues, **kw):
         return ThreadLane(*queues, **kw) if request.param == "thread" else AsyncLane(*queues, **kw)
 
-    make.kind = request.param
     return make
 
 
@@ -121,7 +121,6 @@ def make_service(request):
 
         return AsyncService(asvc, **kw), runs
 
-    make.kind = request.param
     return make
 
 

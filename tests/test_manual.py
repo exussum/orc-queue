@@ -38,7 +38,7 @@ def test_skips_paused_queues_respawns_crons_and_reports_failures(two_queues, eve
 
     with a.coordinator_lock:
         a.add(Job(at(13), None, boom, "fails"))
-        a.add(schedule("0 * * * *", at(12).tzinfo, lambda ctx: ran.append(ctx), id_template="hourly"))
+        a.add(schedule("0 * * * *", timezone.utc, lambda ctx: ran.append(ctx), id_template="hourly"))
         b.add(Job(at(13), None, lambda: ran.append("held"), "held"))
         b.pause()
     ManualCoordinator(a, b, context="ctx").run_until(at(14) + timedelta(minutes=30), tick=freezegun_clock.move_to)

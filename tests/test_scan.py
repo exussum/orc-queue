@@ -87,7 +87,9 @@ async def test_coordinator_finds_a_job_in_the_named_queue(two_queues):
         b.add(Job(at(1), None, noop, id="x"))
     ctl = Coordinator(ThreadLane(a, b))
     ctl.start()
-    assert ctl.find("x", "b").id == "x"
+    found = ctl.find("x", "b")
+    assert found is not None
+    assert found.id == "x"
     assert ctl.find("x", "a") is None
     assert ctl.find("missing", "b") is None
     assert ctl.find("x", "nowhere") is None

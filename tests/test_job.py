@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Any
 
 from conftest import at, noop
 
@@ -6,7 +7,8 @@ from orc_queue import Event, Job, next_instance, on
 
 
 def test_job_defaults_and_hooks():
-    a, b = Job(at(1), None, noop), Job(at(1), None, noop)
+    a: Job[Any] = Job(at(1), None, noop)
+    b: Job[Any] = Job(at(1), None, noop)
     assert a.id != b.id and len(a.id) == len(b.id) == 36
     assert next_instance(a) is None
 

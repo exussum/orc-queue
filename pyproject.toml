@@ -28,12 +28,18 @@ select = ["B", "E", "F", "I"]
 
 [tool.mypy]
 python_version = "3.14"
-files = ["src/orc_queue"]
+files = ["src/orc_queue", "tests"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 disable_error_code = ["type-abstract"]
+
+[[tool.mypy.overrides]]
+module = ["conftest", "test_cap", "test_coordinator", "test_cron", "test_job", "test_manual", "test_queue", "test_scan", "test_services", "test_sqlite_store"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
 
 [tool.pytest.ini_options]
 minversion = "9.0"

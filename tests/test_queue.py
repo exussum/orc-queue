@@ -2,11 +2,12 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from conftest import at, noop, now
 
-from orc_queue import Event, Job, JobQueue, MemoryStore, on, schedule
+from orc_queue import Event, Job, JobQueue, MemoryStore, aware, on, schedule
 
 
 def drain(queue):
@@ -34,7 +35,7 @@ def test_orders_by_time_then_id_across_timezones(queue):
     with queue.coordinator_lock:
         queue.add(Job(at(12), None, noop, id="a"))
     with queue.coordinator_lock:
-        queue.add(Job(datetime(2026, 11, 1, 4, tzinfo=ZoneInfo("America/New_York")), None, noop, id="ny"))
+        queue.add(Job(aware(datetime(2026, 11, 1, 4, tzinfo=ZoneInfo("America/New_York"))), None, noop, id="ny"))
     with queue.coordinator_lock:
         assert (queue.get("ny")).run_at.tzinfo == ZoneInfo("America/New_York")
     assert drain(queue) == ["ny", "a", "b"]
@@ -56,7 +57,7 @@ def test_add_replaces_existing_id(queue):
 
 
 def test_update_reorders_and_requires_existing(queue):
-    a = Job(at(9), None, noop, id="a")
+    a: Job[Any] = Job(at(9), None, noop, id="a")
     with queue.coordinator_lock:
         queue.add(a)
     with queue.coordinator_lock:
@@ -178,7 +179,11 @@ def test_dropping_a_disabled_job_emits_skipped(queue, freezegun_clock):
 
 def test_raising_listener_is_ignored(queue):
     seen = []
-    on(queue.events, Event.ADDED, lambda queue, job: 1 / 0)
+
+    def raising(queue, job):
+        raise ZeroDivisionError
+
+    on(queue.events, Event.ADDED, raising)
     on(queue.events, Event.ADDED, lambda queue, job: seen.append(job.id))
     with queue.coordinator_lock:
         assert queue.add(Job(at(1), None, noop, id="x"))
@@ -200,7 +205,7 @@ def test_a_disabled_job_waits_for_its_time_before_it_is_dropped(queue, freezegun
 
 def test_lock_is_shared_reentrant_and_blocks_threads(lock, wake, store, events):
     a = JobQueue(lock, wake, store, 100, events)
-    b = JobQueue(lock, wake, MemoryStore(), 100, events)
+    b: JobQueue[Any] = JobQueue(lock, wake, MemoryStore(), 100, events)
     order = []
 
     def other():
@@ -216,7 +221,9 @@ def test_lock_is_shared_reentrant_and_blocks_threads(lock, wake, store, events):
         assert order == ["waiting"]
         with b.coordinator_lock:
             a.add(Job(at(1), None, noop, id="x"))
-            assert a.pop().id == "x"
+            popped = a.pop()
+            assert popped is not None
+            assert popped.id == "x"
         order.append("exiting")
     thread.join()
     assert order == ["waiting", "exiting", "added"]

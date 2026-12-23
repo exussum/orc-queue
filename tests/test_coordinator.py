@@ -27,6 +27,7 @@ async def test_lanes_run_in_parallel_and_serial_within(two_queues, kind):
     release = threading.Event() if kind == "thread" else asyncio.Event()
 
     async def slow_async():
+        assert isinstance(release, asyncio.Event)
         seen.append(("start", "a1-slow"))
         await release.wait()
         seen.append(("end", "a1-slow"))
@@ -106,7 +107,7 @@ async def test_thread_lane_fails_async_job(two_queues, drive, events):
 
 async def test_stop_finishes_what_was_already_submitted(two_queues, make_lane):
     a, b = two_queues
-    finished = []
+    finished: list[tuple[str, str]] = []
     base = now()
     for i in range(3):
         with a.coordinator_lock:
@@ -143,7 +144,7 @@ async def test_shutdown_from_another_thread_stops_the_services_and_run_returns(t
     await asyncio.sleep(0.05)
     shutter = threading.Thread(target=coordinator.shutdown, args=(5,))
     shutter.start()
-    assert await asyncio.wait_for(task, 5) is None
+    await asyncio.wait_for(task, 5)
     while shutter.is_alive():
         await asyncio.sleep(0.01)
     assert stopped.is_set()
@@ -220,7 +221,7 @@ async def test_lane_assignment_is_validated_and_stop_is_safe_before_run(two_queu
 
 async def test_fn_arguments_follow_its_signature(two_queues, make_lane, drive):
     a, b = two_queues
-    calls = []
+    calls: list[tuple[object, ...]] = []
     context = object()
 
     def bare():
@@ -284,7 +285,11 @@ async def test_a_store_error_during_a_pop_ends_run(lock, wake, events):
 
 async def test_no_thread_runs_before_start_and_all_do_after(two_queues):
     a, b = two_queues
-    service = ThreadService(lambda stop: stop.wait(), name="svc")
+
+    def svc(stop):
+        stop.wait()
+
+    service = ThreadService(svc, name="svc")
     coordinator = Coordinator(ThreadLane(a), ThreadLane(b), services=[service])
     before = set(threading.enumerate())
     assert not any(t.name in ("coordinator", "lane", "service-svc") for t in before)

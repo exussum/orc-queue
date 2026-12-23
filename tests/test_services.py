@@ -2,6 +2,7 @@ import asyncio
 import logging
 import math
 import threading
+from typing import Any
 
 import pytest
 from conftest import at
@@ -11,7 +12,7 @@ from orc_queue import AsyncLane, AsyncService, Coordinator, Job, JobQueue, Memor
 
 @pytest.fixture
 def coordinator_for(lock, wake, events):
-    q = JobQueue(lock, wake, MemoryStore(), 100, events)
+    q: JobQueue[Any] = JobQueue(lock, wake, MemoryStore(), 100, events)
     return lambda *services: Coordinator(AsyncLane(q), services=services)
 
 
@@ -81,7 +82,7 @@ async def test_no_restart_leaves_the_service_down_and_keeps_the_coordinator(coor
 
 async def test_services_start_before_the_scan_and_stop_after_lanes(lock, wake, drive, events):
     order = []
-    q = JobQueue(lock, wake, MemoryStore(), 100, events)
+    q: JobQueue[Any] = JobQueue(lock, wake, MemoryStore(), 100, events)
 
     async def svc(stop):
         order.append("service-start")
